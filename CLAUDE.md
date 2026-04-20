@@ -11,7 +11,6 @@ orchestrates subagents in one context.
 
 - `run-squad.sh` — main launcher (single context, coordinator + subagents)
 - `run-nightly-watch.sh` — cron-driven nightly CI triage
-- `create-teams.sh` — older per-role-worktree model; kept for reference
 
 ## Directories
 
@@ -22,8 +21,6 @@ orchestrates subagents in one context.
   real files.
 - `claude-skills/` — each subdir is a slash-command (`SKILL.md`). Symlinked
   into each squad's `.claude/skills/`.
-- `claude-templates/` — `AGENT.<kind>.base.md` templates used by
-  `create-teams.sh` only. `run-squad.sh` doesn't use these.
 - `tasks/` — reusable task prompt snippets.
 
 ## Conventions
