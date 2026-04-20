@@ -140,13 +140,16 @@ fi
 mkdir -p "$SQUAD_DIR"
 git -C "$MAIN_DIR" worktree add "$WORK_DIR" -b "$BRANCH" "$DEFAULT_BASE"
 
-# ---- Link agents and skills ----
+# ---- Link agents, skills, and settings ----
 mkdir -p "$WORK_DIR/.claude/agents"
 for f in "$AGENTS_DIR"/*.md; do
   cp "$f" "$WORK_DIR/.claude/agents/"
 done
 if [[ -d "$SKILLS_DIR" ]]; then
   ln -sfn "$SKILLS_DIR" "$WORK_DIR/.claude/skills"
+fi
+if [[ -f "$SCRIPT_DIR/claude-settings.json" ]]; then
+  cp "$SCRIPT_DIR/claude-settings.json" "$WORK_DIR/.claude/settings.json"
 fi
 
 # ---- Write task ----

@@ -21,6 +21,9 @@ orchestrates subagents in one context.
   real files.
 - `claude-skills/` — each subdir is a slash-command (`SKILL.md`). Symlinked
   into each squad's `.claude/skills/`.
+- `claude-settings.json` — default Claude Code permissions. Copied to
+  `.claude/settings.json` in each squad at creation time; `--continue`
+  preserves whatever's already there.
 - `tasks/` — reusable task prompt snippets.
 
 ## Configuration
@@ -41,6 +44,26 @@ Env keys read by the scripts: `MAIN_DIR`, `SQUAD_DIR`, `REPORTS_DIR`,
 and `$SCRIPT_DIR/claude-skills` — these travel with the repo and aren't
 user-configurable via `.env` (but `run-squad.sh` still honors `--agents-dir` /
 `--skills-dir` flags for unusual cases).
+
+## Permissions
+
+`claude-settings.json` at the repo root defines the default permission model
+installed into each squad's `.claude/settings.json`. Key rules:
+
+- File tools (`Read/Edit/Write/Glob/Grep`) are scoped to `./**` — i.e., the
+  worktree only. Absolute paths outside the worktree will prompt.
+- `git`, `gh`, `make`, `dune`, `opam`, `npm`, `node`, `python3`, and common
+  read-only shell commands are pre-approved.
+- `curl` is pre-approved only with `api.buildkite.com` or `api.github.com` in
+  the URL (substring match; docs warn this is fragile but it covers the
+  patterns the skills actually use). `wget`, `scp`, `rsync`, `nc`, `ssh`
+  are denied.
+- `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/work/secrets`, and other
+  sensitive paths are in the deny list, as are writes outside the worktree.
+- Per Claude Code's rules, **deny wins over allow**.
+
+Edit `claude-settings.json` to change defaults for future squads. `--continue`
+preserves existing `.claude/settings.json`, so hand-edits survive.
 
 ## Conventions
 

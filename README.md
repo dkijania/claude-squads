@@ -10,6 +10,7 @@ Built around four workflow kinds: **feature**, **port**, **ci-fix**, **merge-fix
 run-squad.sh              # main entry point — spawns a coordinator in a worktree
 run-nightly-watch.sh      # cron-driven nightly CI triage (Buildkite)
 .env.example              # all configuration keys, with safe defaults
+claude-settings.json      # default Claude Code permissions installed into each squad
 claude-agents/            # coordinator-*.md and subagent definitions
 claude-skills/            # SKILL.md slash-commands (ci-fix, port-old-pr, merge-conflict-fix, ...)
 tasks/                    # reusable task snippets
@@ -29,6 +30,31 @@ CLI flags always override `.env`; `.env` overrides the compiled-in defaults.
 Relative paths in `.env` (like the default `MAIN_DIR="../mina"`) resolve against
 the repo root, not your current working directory. See `.env.example` for the
 full list of keys.
+
+## Permissions
+
+`claude-settings.json` at the repo root is copied into each squad's
+`.claude/settings.json` at creation time, pre-approving the tools a Mina
+workflow actually needs:
+
+- **Allowed** inside the worktree: `Read/Edit/Write/Glob/Grep(./**)`, plus
+  `git`, `gh`, `make`, `dune`, `opam`, `npm`, `node`, `python3`, and common
+  read-only shell (`ls`, `cat`, `rg`, `grep`, `find`, `sed`, `awk`, …).
+- **Network**: `curl` is pre-approved only when the URL contains
+  `api.buildkite.com` or `api.github.com`; `WebFetch` is allowed against the
+  same hosts. Everything else prompts. `wget`, `scp`, `rsync`, `nc`, `ssh`
+  are denied outright.
+- **Sensitive paths** (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`,
+  `~/work/secrets`, `/etc/shadow`, …) are in the deny list. Writes outside
+  the worktree (`Write(~/**)`, `Write(//etc/**)`) are also denied.
+- **Deny wins** over allow (per Claude Code's permission evaluation order),
+  so the denylist is a belt-and-suspenders safety net over the CWD-relative
+  allow patterns.
+
+Edit `claude-settings.json` to change the defaults for future squads. Existing
+squads keep the settings snapshot taken when they were created; `--continue`
+preserves whatever is already in `.claude/settings.json` so you can hand-edit
+per-squad exceptions.
 
 ## run-squad.sh (primary tool)
 

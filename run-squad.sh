@@ -444,9 +444,16 @@ if [[ "$DRY_RUN" -eq 0 ]]; then
   if [[ -d "$SKILLS_DIR" ]]; then
     ln -sfn "$SKILLS_DIR" "$WORK_DIR/.claude/skills"
   fi
+
+  # Install default permissions (if a user already has settings.json here,
+  # e.g. via --continue, keep theirs).
+  if [[ -f "$SCRIPT_DIR/claude-settings.json" && ! -f "$WORK_DIR/.claude/settings.json" ]]; then
+    cp "$SCRIPT_DIR/claude-settings.json" "$WORK_DIR/.claude/settings.json"
+  fi
 else
   echo "[dry-run] would copy agents from $AGENTS_DIR to $WORK_DIR/.claude/agents/"
   echo "[dry-run] would symlink skills from $SKILLS_DIR to $WORK_DIR/.claude/skills"
+  echo "[dry-run] would install $SCRIPT_DIR/claude-settings.json to $WORK_DIR/.claude/settings.json"
 fi
 
 echo
