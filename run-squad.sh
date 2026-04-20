@@ -1,6 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# ---- Locate repo root and load .env ----
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [[ -f "$SCRIPT_DIR/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/.env"
+  set +a
+fi
+
+# Resolve a path: if relative, anchor it to the repo root (not CWD).
+_resolve_repo_path() {
+  local p="$1"
+  [[ "$p" = /* ]] && { echo "$p"; return; }
+  (cd "$SCRIPT_DIR" && cd "$p" 2>/dev/null && pwd) || echo "$SCRIPT_DIR/$p"
+}
+
 usage() {
 cat <<'EOF'
 Usage:
@@ -16,20 +33,20 @@ Options:
   --kind KIND                 Coordinator kind: port, ci-fix, merge-fix, review-fix, feature (default: feature)
   --branch REF                For ci-fix without --pr: nightly branch to fix. PR will target this branch.
 
-  --repo-url URL              Git repo URL (default: https://github.com/MinaProtocol/mina.git)
-  --main-dir PATH             Canonical repo (default: ~/work/claude/mina-main)
-  --squad-dir PATH            Squads root directory (default: ~/work/claude/squads)
-  --agents-dir PATH           Shared agents dir (default: ~/work/claude/claude-agents)
-  --skills-dir PATH           Shared skills dir (default: ~/work/claude/claude-skills)
+  --repo-url URL              Git repo URL (env: REPO_URL)
+  --main-dir PATH             Canonical repo checkout (env: MAIN_DIR, default: ../mina)
+  --squad-dir PATH            Squads root directory (env: SQUAD_DIR)
+  --agents-dir PATH           Shared agents dir (default: <repo>/claude-agents)
+  --skills-dir PATH           Shared skills dir (default: <repo>/claude-skills)
 
   --task TEXT                  Task content string (overrides PR auto-generation)
   --task-file PATH             Task content from file
 
   --continue                  Reuse existing worktree instead of recreating it.
                               Preserves TASK.md; if --task/--task-file given, appends as follow-up.
-  --sync-branches LIST        Branches to sync (default: develop,compatible,master,main)
+  --sync-branches LIST        Branches to sync (env: SYNC_BRANCHES, default: develop,compatible,master,main)
   --no-clone                  Error if main repo missing instead of cloning.
-  --model MODEL               Model for coordinator (default: opus)
+  --model MODEL               Model for coordinator (env: DEFAULT_MODEL, default: opus)
 
   --list-kinds                List available coordinator kinds and exit.
   --dry-run                   Print actions only.
@@ -65,13 +82,13 @@ Examples:
 EOF
 }
 
-# ---- Defaults ----
+# ---- Defaults (env wins; CLI flags win over both) ----
 TEAM=""
-REPO_URL="https://github.com/MinaProtocol/mina.git"
-MAIN_DIR="$HOME/work/claude/mina-main"
-SQUAD_DIR="$HOME/work/claude/squads"
-AGENTS_DIR="$HOME/work/claude/claude-agents"
-SKILLS_DIR="$HOME/work/claude/claude-skills"
+REPO_URL="${REPO_URL:-https://github.com/MinaProtocol/mina.git}"
+MAIN_DIR="$(_resolve_repo_path "${MAIN_DIR:-../mina}")"
+SQUAD_DIR="${SQUAD_DIR:-$HOME/work/claude/squads}"
+AGENTS_DIR="$SCRIPT_DIR/claude-agents"
+SKILLS_DIR="$SCRIPT_DIR/claude-skills"
 
 KIND="feature"
 BASE_REF=""
@@ -79,14 +96,14 @@ BASE_REF_EXPLICIT=0
 START_BRANCH=""
 PR_REF=""
 NIGHTLY_BRANCH=""
-MODEL="opus"
+MODEL="${DEFAULT_MODEL:-opus}"
 
 TASK_TEXT=""
 TASK_FILE=""
 
 NO_CLONE=0
 CONTINUE=0
-SYNC_BRANCHES_CSV="develop,compatible,master,main"
+SYNC_BRANCHES_CSV="${SYNC_BRANCHES:-develop,compatible,master,main}"
 DRY_RUN=0
 
 # ---- Parse args ----
@@ -298,7 +315,7 @@ fi
 
 # Default BASE_REF
 if [[ -z "$BASE_REF" ]]; then
-  BASE_REF="origin/develop"
+  BASE_REF="${DEFAULT_BASE:-origin/develop}"
 fi
 
 if [[ -z "$TEAM" ]]; then

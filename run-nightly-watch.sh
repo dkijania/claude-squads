@@ -4,22 +4,41 @@ set -euo pipefail
 # Nightly CI watcher — run via cron daily after 7:00 UTC
 #
 # Crontab entry (run at 7:15 UTC daily):
-#   15 7 * * * /home/darek/work/claude/run-nightly-watch.sh >> /home/darek/work/claude/nightly-reports/cron.log 2>&1
+#   15 7 * * * /path/to/claude-squads/run-nightly-watch.sh >> /path/to/nightly-reports/cron.log 2>&1
 #
 # Manual run:
 #   ./run-nightly-watch.sh [--dry-run]
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-MAIN_DIR="$HOME/work/claude/mina-main"
-SQUAD_DIR="$HOME/work/claude/squads"
-AGENTS_DIR="$HOME/work/claude/claude-agents"
-SKILLS_DIR="$HOME/work/claude/claude-skills"
-REPORTS_DIR="$HOME/work/claude/nightly-reports"
-MODEL="opus"
+
+# ---- Load .env ----
+if [[ -f "$SCRIPT_DIR/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$SCRIPT_DIR/.env"
+  set +a
+fi
+
+_resolve_repo_path() {
+  local p="$1"
+  [[ "$p" = /* ]] && { echo "$p"; return; }
+  (cd "$SCRIPT_DIR" && cd "$p" 2>/dev/null && pwd) || echo "$SCRIPT_DIR/$p"
+}
+
+MAIN_DIR="$(_resolve_repo_path "${MAIN_DIR:-../mina}")"
+SQUAD_DIR="${SQUAD_DIR:-$HOME/work/claude/squads}"
+REPORTS_DIR="${REPORTS_DIR:-$HOME/work/claude/nightly-reports}"
+AGENTS_DIR="$SCRIPT_DIR/claude-agents"
+SKILLS_DIR="$SCRIPT_DIR/claude-skills"
+MODEL="${DEFAULT_MODEL:-opus}"
+BK_ORG="${BK_ORG:-o-1-labs-2}"
+BK_NIGHTLY_PIPELINES_CSV="${BK_NIGHTLY_PIPELINES:-mina-mainline-branches-nightlies,mina-end-to-end-nightlies}"
+SYNC_BRANCHES_CSV="${SYNC_BRANCHES:-develop,compatible,master,main}"
+DEFAULT_BASE="${DEFAULT_BASE:-origin/develop}"
 DRY_RUN=0
 
 if [[ -z "${BK_TOKEN:-}" ]]; then
-  echo "ERROR: BK_TOKEN env var not set. Export it before running this script."
+  echo "ERROR: BK_TOKEN env var not set. Set it in .env or export it before running this script."
   exit 2
 fi
 export BK_TOKEN
@@ -49,8 +68,8 @@ echo "============================================"
 echo ""
 
 # ---- Quick pre-check: are there any failures worth investigating? ----
-API_BASE="https://api.buildkite.com/v2/organizations/o-1-labs-2"
-PIPELINES=("mina-mainline-branches-nightlies" "mina-end-to-end-nightlies")
+API_BASE="https://api.buildkite.com/v2/organizations/$BK_ORG"
+IFS=',' read -r -a PIPELINES <<< "$BK_NIGHTLY_PIPELINES_CSV"
 
 HAS_FAILURES=0
 for pipeline in "${PIPELINES[@]}"; do
@@ -102,7 +121,8 @@ if [[ ! -d "$MAIN_DIR/.git" ]]; then
 fi
 
 git -C "$MAIN_DIR" fetch origin --prune
-for b in develop compatible master main; do
+IFS=',' read -r -a SYNC_BRANCHES_ARR <<< "$SYNC_BRANCHES_CSV"
+for b in "${SYNC_BRANCHES_ARR[@]}"; do
   git -C "$MAIN_DIR" fetch origin "$b:refs/remotes/origin/$b" 2>/dev/null || true
 done
 
@@ -118,7 +138,7 @@ fi
 
 # ---- Create worktree ----
 mkdir -p "$SQUAD_DIR"
-git -C "$MAIN_DIR" worktree add "$WORK_DIR" -b "$BRANCH" "origin/develop"
+git -C "$MAIN_DIR" worktree add "$WORK_DIR" -b "$BRANCH" "$DEFAULT_BASE"
 
 # ---- Link agents and skills ----
 mkdir -p "$WORK_DIR/.claude/agents"
@@ -132,19 +152,19 @@ fi
 # ---- Write task ----
 mkdir -p "$REPORTS_DIR"
 
+PIPELINES_MD="$(printf -- "- %s\n" "${PIPELINES[@]}")"
 cat > "$WORK_DIR/TASK.md" <<EOF
 # Nightly CI Triage — $DATE
 
 Check today's Buildkite nightly CI results and fix any failures.
 
 ## Pipelines to check
-- mina-mainline-branches-nightlies
-- mina-end-to-end-nightlies
+$PIPELINES_MD
 
 ## Buildkite API
 - Token: available as \$BK_TOKEN env var
-- Org: o-1-labs-2
-- API base: https://api.buildkite.com/v2/organizations/o-1-labs-2
+- Org: $BK_ORG
+- API base: $API_BASE
 
 ## Instructions
 1. Fetch today's builds from each pipeline

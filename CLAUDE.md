@@ -23,27 +23,52 @@ orchestrates subagents in one context.
   into each squad's `.claude/skills/`.
 - `tasks/` — reusable task prompt snippets.
 
+## Configuration
+
+Both launchers source `.env` at the repo root on startup (if it exists).
+`.env.example` documents every supported key with defaults. Override
+precedence: **CLI flag > `.env` > compiled-in default**.
+
+Relative paths in `.env` (e.g. the default `MAIN_DIR="../mina"`) resolve
+against the repo root via `_resolve_repo_path`, not against the caller's CWD.
+That lets cron jobs and aliases work regardless of where they're invoked from.
+
+Env keys read by the scripts: `MAIN_DIR`, `SQUAD_DIR`, `REPORTS_DIR`,
+`REPO_URL`, `SYNC_BRANCHES`, `DEFAULT_BASE`, `DEFAULT_MODEL`, `BK_TOKEN`,
+`BK_ORG`, `BK_NIGHTLY_PIPELINES`.
+
+`AGENTS_DIR` and `SKILLS_DIR` are always resolved to `$SCRIPT_DIR/claude-agents`
+and `$SCRIPT_DIR/claude-skills` — these travel with the repo and aren't
+user-configurable via `.env` (but `run-squad.sh` still honors `--agents-dir` /
+`--skills-dir` flags for unusual cases).
+
 ## Conventions
 
-- Squad worktrees live at `~/work/claude/squads/<team>/`.
-- Canonical Mina checkout at `~/work/claude/mina-main/`.
+- Squad worktrees live at `$SQUAD_DIR/<team>/` (default
+  `~/work/claude/squads/<team>/`).
+- Canonical Mina checkout at `$MAIN_DIR/` (default `../mina`, a sibling of this
+  repo).
 - New branches created by squads use `ai/<team>` or `ai/<team>/<role>`; the
   launchers will hard-delete branches matching `ai/*` but never touch others.
 - Branches synced by default: `develop, compatible, master, main`.
-- Default base: `origin/develop` (overridable with `--base`).
-- Default model: `opus` (overridable with `--model`).
+- Default base: `origin/develop` (overridable via `DEFAULT_BASE` or `--base`).
+- Default model: `opus` (overridable via `DEFAULT_MODEL` or `--model`).
 
 ## Mina-specific assumptions (important)
 
 These are baked into the scripts and skills — changing target project means
-rewriting them:
+editing `.env` **and** rewriting the skill prompts:
 
-- Repo defaults to `https://github.com/MinaProtocol/mina.git`.
-- Buildkite org: `o-1-labs-2`. Pipelines: `mina-mainline-branches-nightlies`,
-  `mina-end-to-end-nightlies`.
-- `changelog` CI job failures are always ignored.
-- Fast checks assume `make reformat-diff`, dune, and the OCaml toolchain.
-- `ocaml-test-enforcer` skill encodes OCaml/dune-specific test rules.
+- Repo URL (`REPO_URL`), sync branches, and base default are env-configurable
+  — set them in `.env` to point at any git repo.
+- Buildkite org (`BK_ORG`) and nightly pipelines (`BK_NIGHTLY_PIPELINES`) are
+  env-configurable in `run-nightly-watch.sh`, but agent prompts in
+  `claude-agents/coordinator-nightly.md` and `claude-agents/nightly-investigator.md`
+  still mention `o-1-labs-2` inline — edit those files if forking.
+- `changelog` CI job failures are always ignored (hardcoded in
+  `claude-skills/ci-fix/`).
+- Fast checks assume `make reformat-diff`, dune, and the OCaml toolchain
+  (`claude-skills/run-project-checks/`, `claude-skills/ocaml-test-enforcer/`).
 - `merge-fix` kind assumes the Mina branch topology (master ← compatible ←
   develop) when picking conflicting branches.
 
@@ -64,12 +89,14 @@ rewriting them:
 
 Would require at minimum:
 
-- Override defaults via flags or fork: `--repo-url`, `--main-dir`,
-  `--sync-branches`, `--base`.
-- Replace or disable the Buildkite-aware skills (`ci-fix`, `ci-monitor`,
-  nightly watcher) with CI logic for the target system.
+- Set `REPO_URL`, `MAIN_DIR`, `SYNC_BRANCHES`, `DEFAULT_BASE` in `.env`.
+- For CI workflows: set `BK_ORG` and `BK_NIGHTLY_PIPELINES`, or replace the
+  Buildkite-aware skills (`ci-fix`, `ci-monitor`, nightly watcher) with CI
+  logic for the target system.
 - Replace OCaml-specific skills (`ocaml-test-enforcer`,
   `run-project-checks`) with equivalents for the target language.
+- Edit agent prompts that still inline `o-1-labs-2` (see Mina-specific
+  assumptions above).
 - Revisit branch-topology assumptions in `coordinator-merge-fix` /
   `merge-conflict-fix`.
 

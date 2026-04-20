@@ -9,14 +9,30 @@ Built around four workflow kinds: **feature**, **port**, **ci-fix**, **merge-fix
 ```
 run-squad.sh              # main entry point — spawns a coordinator in a worktree
 run-nightly-watch.sh      # cron-driven nightly CI triage (Buildkite)
+.env.example              # all configuration keys, with safe defaults
 claude-agents/            # coordinator-*.md and subagent definitions
 claude-skills/            # SKILL.md slash-commands (ci-fix, port-old-pr, merge-conflict-fix, ...)
 tasks/                    # reusable task snippets
 ```
 
+## Configuration
+
+All paths, defaults, and Buildkite coordinates are loaded from a `.env` file
+in the repo root. Copy `.env.example` to `.env` and edit as needed:
+
+```bash
+cp .env.example .env
+$EDITOR .env
+```
+
+CLI flags always override `.env`; `.env` overrides the compiled-in defaults.
+Relative paths in `.env` (like the default `MAIN_DIR="../mina"`) resolve against
+the repo root, not your current working directory. See `.env.example` for the
+full list of keys.
+
 ## run-squad.sh (primary tool)
 
-Creates a git worktree under `~/work/claude/squads/<team>/`, copies the agent
+Creates a git worktree under `$SQUAD_DIR/<team>/`, copies the agent
 definitions and skills into `.claude/`, writes a `TASK.md`, and launches
 `claude` with the matching coordinator agent.
 
@@ -75,8 +91,6 @@ Suggested crontab:
 - `git` with worktree support
 - `nvm` + node 20 (sourced by the launchers)
 - `python3` (used to parse GitHub/Buildkite JSON)
-- `BK_TOKEN` env var for Buildkite-facing workflows (`ci-fix`, nightly watcher)
-- Canonical Mina checkout at `~/work/claude/mina-main` — auto-cloned on first run, but see setup below if you'd rather bring your own
 
 ## Setup from scratch
 
@@ -99,41 +113,38 @@ nvm install 20
 ### 2. Clone this repo
 
 ```bash
-git clone https://github.com/dkijania/claude-squads.git ~/work/dkijania/claude-squads
-cd ~/work/dkijania/claude-squads
+git clone https://github.com/dkijania/claude-squads.git
+cd claude-squads
 ```
 
-### 3. Canonical Mina checkout
+### 3. Configure via `.env`
+
+```bash
+cp .env.example .env
+$EDITOR .env
+```
+
+See `.env.example` for every key. At minimum you probably want to set
+`BK_TOKEN` if you'll use `ci-fix` or the nightly watcher. Everything else has
+sensible defaults.
+
+### 4. Canonical Mina checkout
 
 The launchers use a single "canonical" Mina clone as the source for git
-worktrees — each squad is a worktree off it, not a fresh clone. Default
-location: **`~/work/claude/mina-main`**.
-
-You have two options:
+worktrees — each squad is a worktree off it, not a fresh clone. The default
+`MAIN_DIR` is `../mina` (a sibling directory next to this repo).
 
 **Auto-clone (easiest):** skip this step. First invocation of `run-squad.sh`
-will `git clone https://github.com/MinaProtocol/mina.git ~/work/claude/mina-main`
-for you.
+will `git clone` Mina into `MAIN_DIR` for you.
 
 **Pre-clone (recommended if you already have Mina locally):**
 
 ```bash
-mkdir -p ~/work/claude
-git clone https://github.com/MinaProtocol/mina.git ~/work/claude/mina-main
+git clone https://github.com/MinaProtocol/mina.git ../mina
 ```
 
-Using a different path? Pass `--main-dir /my/path` to every launcher invocation
-(or edit the `MAIN_DIR` default in `run-squad.sh` and `run-nightly-watch.sh`).
-
-### 4. Buildkite token (only for CI-touching workflows)
-
-Needed by `--kind ci-fix` and `run-nightly-watch.sh`. Create a read-only API
-token at https://buildkite.com/user/api-access-tokens and export it:
-
-```bash
-echo 'export BK_TOKEN=bkua_...' >> ~/.bashrc
-source ~/.bashrc
-```
+Want it somewhere else? Set `MAIN_DIR=/abs/path` in `.env` (or pass
+`--main-dir /abs/path` on each invocation).
 
 ### 5. Smoke test
 
