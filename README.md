@@ -108,8 +108,11 @@ and file fix PRs.
 Suggested crontab:
 
 ```
-15 7 * * * BK_TOKEN=... /path/to/run-nightly-watch.sh >> /path/to/nightly-reports/cron.log 2>&1
+15 7 * * * /path/to/run-nightly-watch.sh >> /path/to/nightly-reports/cron.log 2>&1
 ```
+
+(Authentication comes from `~/.config/bk/` — make sure `bk configure` has
+been run as the cron user.)
 
 ## Requirements
 
@@ -118,9 +121,8 @@ Suggested crontab:
 - `git` with worktree support
 - `nvm` + node 20 (sourced by the launchers)
 - `python3` and `jq` (JSON parsing)
-- Buildkite CLI `bk` — optional, for `ci-fix` and the nightly watcher
-- `BK_TOKEN` env var / `.env` entry — same; get one at
-  https://buildkite.com/user/api-access-tokens
+- Buildkite CLI `bk`, configured via `bk configure` — required for `ci-fix`
+  and the nightly watcher. No token in `.env` — `bk` stores its own.
 
 ## Setup from scratch
 
@@ -156,10 +158,12 @@ this section.
 
 ```bash
 gh auth login              # if setup.sh flagged gh as not authenticated
-$EDITOR .env               # at minimum, set BK_TOKEN if you'll use ci-fix / nightly
+bk configure               # stores your Buildkite token in ~/.config/bk
+bk use o-1-labs-2          # select the Mina org as default
+$EDITOR .env               # only needed if you're customizing paths / pipelines
 ```
 
-See `.env.example` for every key.
+See `.env.example` for the full list of keys.
 
 ### 4. Canonical Mina checkout
 

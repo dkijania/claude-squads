@@ -56,7 +56,8 @@
       "Bash(touch *)",
       "Bash(chmod *)",
 
-      "Bash(curl *api.buildkite.com*)",
+      "Bash(bk *)",
+
       "Bash(curl *api.github.com*)",
 
       "WebFetch(domain:api.buildkite.com)",

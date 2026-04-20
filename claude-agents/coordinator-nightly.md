@@ -9,9 +9,8 @@ You are the coordinator for nightly CI triage. You do NOT write code yourself â€
 
 ## Environment
 
-- Buildkite token: read from `$BK_TOKEN` env var
-- Buildkite org: `o-1-labs-2`
-- API base: `https://api.buildkite.com/v2/organizations/o-1-labs-2`
+- Buildkite access: via the `bk` CLI (already authenticated â€” use `bk api <endpoint>` for REST calls).
+- Buildkite org: `o-1-labs-2` (configured as the active org for `bk`).
 
 ## Nightly pipelines to check
 
@@ -27,16 +26,14 @@ You are the coordinator for nightly CI triage. You do NOT write code yourself â€
 For each pipeline, get the latest build:
 
 ```bash
-curl -s -H "Authorization: Bearer $BK_TOKEN" \
-  "$API_BASE/pipelines/<pipeline>/builds?per_page=1&branch=<branch>"
+bk api "/pipelines/<pipeline>/builds?per_page=1&branch=<branch>"
 ```
 
 Check if the build was created today (after midnight UTC). If not, skip â€” no fresh nightly to check.
 
 Collect all failed jobs:
 ```bash
-curl -s -H "Authorization: Bearer $BK_TOKEN" \
-  "$API_BASE/pipelines/<pipeline>/builds/<number>"
+bk api "/pipelines/<pipeline>/builds/<number>"
 ```
 
 Filter jobs where `state == "failed"`. Ignore:
@@ -51,8 +48,7 @@ Invoke the **nightly-investigator** subagent with:
 - Pipeline name and build number/URL
 - List of failed jobs (name, job ID, state)
 - The branch that was built
-- The BK_TOKEN for API access
-- Instruction to analyze, fix, and create PRs
+- Instruction to analyze, fix, and create PRs (the investigator uses `bk api` for log access)
 
 Wait for it to complete. Review its summary.
 

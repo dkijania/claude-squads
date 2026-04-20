@@ -37,11 +37,15 @@ SYNC_BRANCHES_CSV="${SYNC_BRANCHES:-develop,compatible,master,main}"
 DEFAULT_BASE="${DEFAULT_BASE:-origin/develop}"
 DRY_RUN=0
 
-if [[ -z "${BK_TOKEN:-}" ]]; then
-  echo "ERROR: BK_TOKEN env var not set. Set it in .env or export it before running this script."
+if ! command -v bk >/dev/null 2>&1; then
+  echo "ERROR: bk CLI not found. Install with ./setup.sh or see https://github.com/buildkite/cli"
   exit 2
 fi
-export BK_TOKEN
+
+if ! bk api /user >/dev/null 2>&1; then
+  echo "ERROR: bk not configured. Run: bk configure"
+  exit 2
+fi
 
 DATE="$(date -u +%Y-%m-%d)"
 TEAM="nightly-$DATE"
@@ -68,13 +72,11 @@ echo "============================================"
 echo ""
 
 # ---- Quick pre-check: are there any failures worth investigating? ----
-API_BASE="https://api.buildkite.com/v2/organizations/$BK_ORG"
 IFS=',' read -r -a PIPELINES <<< "$BK_NIGHTLY_PIPELINES_CSV"
 
 HAS_FAILURES=0
 for pipeline in "${PIPELINES[@]}"; do
-  FAILED_COUNT=$(curl -s -H "Authorization: Bearer $BK_TOKEN" \
-    "$API_BASE/pipelines/$pipeline/builds?per_page=1" | \
+  FAILED_COUNT=$(bk api "/pipelines/$pipeline/builds?per_page=1" 2>/dev/null | \
     python3 -c "
 import sys, json
 builds = json.load(sys.stdin)
@@ -164,10 +166,10 @@ Check today's Buildkite nightly CI results and fix any failures.
 ## Pipelines to check
 $PIPELINES_MD
 
-## Buildkite API
-- Token: available as \$BK_TOKEN env var
+## Buildkite access
+- Use the \`bk\` CLI (already authenticated via \`bk configure\`).
 - Org: $BK_ORG
-- API base: $API_BASE
+- Raw REST calls: \`bk api "/pipelines/<pipeline>/builds?per_page=1"\`
 
 ## Instructions
 1. Fetch today's builds from each pipeline
