@@ -13,10 +13,9 @@ When invoked you will receive a list of failed jobs with their build URLs. Execu
 ## Step 1: Analyze failures
 
 For each failed job:
-1. Get the job log from Buildkite API:
+1. Get the job log from Buildkite via the `bk` CLI (already authenticated):
    ```bash
-   curl -s -H "Authorization: Bearer $BK_TOKEN" \
-     "https://api.buildkite.com/v2/organizations/o-1-labs-2/pipelines/<pipeline>/builds/<number>/jobs/<job-id>/log" | \
+   bk api "/pipelines/<pipeline>/builds/<number>/jobs/<job-id>/log" | \
      python3 -c "import sys,json; print(json.load(sys.stdin).get('content',''))" | tail -200
    ```
 2. Classify the failure:

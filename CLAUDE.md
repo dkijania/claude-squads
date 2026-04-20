@@ -37,8 +37,12 @@ against the repo root via `_resolve_repo_path`, not against the caller's CWD.
 That lets cron jobs and aliases work regardless of where they're invoked from.
 
 Env keys read by the scripts: `MAIN_DIR`, `SQUAD_DIR`, `REPORTS_DIR`,
-`REPO_URL`, `SYNC_BRANCHES`, `DEFAULT_BASE`, `DEFAULT_MODEL`, `BK_TOKEN`,
-`BK_ORG`, `BK_NIGHTLY_PIPELINES`.
+`REPO_URL`, `SYNC_BRANCHES`, `DEFAULT_BASE`, `DEFAULT_MODEL`, `BK_ORG`,
+`BK_NIGHTLY_PIPELINES`.
+
+Buildkite auth is **not** in `.env` — it's stored in `~/.config/bk/` by
+`bk configure`. Scripts and agents call `bk api <endpoint>` instead of raw
+curl.
 
 `AGENTS_DIR` and `SKILLS_DIR` are always resolved to `$SCRIPT_DIR/claude-agents`
 and `$SCRIPT_DIR/claude-skills` — these travel with the repo and aren't
@@ -54,10 +58,10 @@ installed into each squad's `.claude/settings.json`. Key rules:
   worktree only. Absolute paths outside the worktree will prompt.
 - `git`, `gh`, `make`, `dune`, `opam`, `npm`, `node`, `python3`, and common
   read-only shell commands are pre-approved.
-- `curl` is pre-approved only with `api.buildkite.com` or `api.github.com` in
-  the URL (substring match; docs warn this is fragile but it covers the
-  patterns the skills actually use). `wget`, `scp`, `rsync`, `nc`, `ssh`
-  are denied.
+- `bk *` is fully pre-approved (auth is local, scope is Buildkite-only).
+- `curl` is pre-approved only with `api.github.com` in the URL (substring
+  match; docs warn this is fragile but it covers skill usage). `wget`, `scp`,
+  `rsync`, `nc`, `ssh` are denied.
 - `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.netrc`, `~/work/secrets`, and other
   sensitive paths are in the deny list, as are writes outside the worktree.
 - Per Claude Code's rules, **deny wins over allow**.

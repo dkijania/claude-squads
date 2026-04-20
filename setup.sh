@@ -165,9 +165,10 @@ if [[ "$SKIP_BK" -eq 0 ]]; then
     ok "bk: $(command -v bk)"
   fi
 
-  if [[ -z "${BK_TOKEN:-}" ]] && ! grep -q '^BK_TOKEN=".*[^"]' "$SCRIPT_DIR/.env" 2>/dev/null; then
-    warn "BK_TOKEN not set. Get one at https://buildkite.com/user/api-access-tokens"
-    warn "and add it to $SCRIPT_DIR/.env"
+  if bk api /user >/dev/null 2>&1; then
+    ok "bk authenticated"
+  else
+    warn "bk not configured. Run interactively: bk configure && bk use o-1-labs-2"
   fi
 else
   log "Skipping Buildkite CLI (--skip-bk)"
@@ -209,9 +210,10 @@ log "Setup complete"
 cat <<EOF
 
 Next steps:
-  1. Edit $SCRIPT_DIR/.env (at minimum, set BK_TOKEN if you'll use ci-fix / nightly).
-  2. Ensure gh is logged in: gh auth login
-  3. Smoke test:
+  1. Ensure gh is logged in:  gh auth login
+  2. Configure bk (once):     bk configure && bk use o-1-labs-2
+  3. (optional) edit $SCRIPT_DIR/.env to customize paths / pipelines.
+  4. Smoke test:
        ./run-squad.sh --help
        ./run-squad.sh --list-kinds
        ./run-squad.sh demo --kind feature --task "hello" --dry-run
