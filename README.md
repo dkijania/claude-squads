@@ -9,6 +9,7 @@ Built around four workflow kinds: **feature**, **port**, **ci-fix**, **merge-fix
 ```
 run-squad.sh              # main entry point — spawns a coordinator in a worktree
 run-nightly-watch.sh      # cron-driven nightly CI triage (Buildkite)
+setup.sh                  # bootstrap: install claude, gh, node 20, bk, jq, ...
 .env.example              # all configuration keys, with safe defaults
 claude-settings.json      # default Claude Code permissions installed into each squad
 claude-agents/            # coordinator-*.md and subagent definitions
@@ -116,43 +117,49 @@ Suggested crontab:
 - `gh` CLI authenticated against GitHub (`gh auth login`)
 - `git` with worktree support
 - `nvm` + node 20 (sourced by the launchers)
-- `python3` (used to parse GitHub/Buildkite JSON)
+- `python3` and `jq` (JSON parsing)
+- Buildkite CLI `bk` — optional, for `ci-fix` and the nightly watcher
+- `BK_TOKEN` env var / `.env` entry — same; get one at
+  https://buildkite.com/user/api-access-tokens
 
 ## Setup from scratch
 
-### 1. Install dependencies
-
-```bash
-# Claude Code
-npm install -g @anthropic-ai/claude-code
-# or follow https://docs.claude.com/en/docs/claude-code
-
-# GitHub CLI
-sudo apt install gh   # or: brew install gh
-gh auth login
-
-# nvm + node 20
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
-nvm install 20
-```
-
-### 2. Clone this repo
+### 1. Clone this repo
 
 ```bash
 git clone https://github.com/dkijania/claude-squads.git
 cd claude-squads
 ```
 
-### 3. Configure via `.env`
+### 2. Run `setup.sh`
 
 ```bash
-cp .env.example .env
-$EDITOR .env
+./setup.sh               # interactive
+./setup.sh --yes         # accept all optional prompts
+./setup.sh --clone-mina  # also pre-clone Mina into ../mina
+./setup.sh --skip-bk     # skip Buildkite CLI install
 ```
 
-See `.env.example` for every key. At minimum you probably want to set
-`BK_TOKEN` if you'll use `ci-fix` or the nightly watcher. Everything else has
-sensible defaults.
+The script is idempotent. It checks for and installs anything missing from:
+`git`, `curl`, `python3`, `jq`, `nvm` + node 20, `claude`, `gh`,
+`bk` (Buildkite CLI). It then copies `.env.example` to `.env` (if absent)
+and optionally clones Mina.
+
+On macOS it uses Homebrew; on Linux it uses `apt-get` and installs `bk`
+from the official GitHub release tarball. Sudo is used only for system
+package installs.
+
+If you prefer to install things manually, see the commands at the bottom of
+this section.
+
+### 3. Finish configuration
+
+```bash
+gh auth login              # if setup.sh flagged gh as not authenticated
+$EDITOR .env               # at minimum, set BK_TOKEN if you'll use ci-fix / nightly
+```
+
+See `.env.example` for every key.
 
 ### 4. Canonical Mina checkout
 
@@ -160,14 +167,11 @@ The launchers use a single "canonical" Mina clone as the source for git
 worktrees — each squad is a worktree off it, not a fresh clone. The default
 `MAIN_DIR` is `../mina` (a sibling directory next to this repo).
 
-**Auto-clone (easiest):** skip this step. First invocation of `run-squad.sh`
-will `git clone` Mina into `MAIN_DIR` for you.
+If you ran `setup.sh --clone-mina`, this is already done. Otherwise:
 
-**Pre-clone (recommended if you already have Mina locally):**
-
-```bash
-git clone https://github.com/MinaProtocol/mina.git ../mina
-```
+- **Auto-clone (easiest):** skip this step. First invocation of `run-squad.sh`
+  will `git clone` Mina into `MAIN_DIR` for you.
+- **Pre-clone manually:** `git clone https://github.com/MinaProtocol/mina.git ../mina`
 
 Want it somewhere else? Set `MAIN_DIR=/abs/path` in `.env` (or pass
 `--main-dir /abs/path` on each invocation).
@@ -181,6 +185,30 @@ Want it somewhere else? Set `MAIN_DIR=/abs/path` in `.env` (or pass
 ```
 
 If the dry-run prints a plan without errors, you're set.
+
+### Manual install (alternative to `setup.sh`)
+
+```bash
+# nvm + node 20
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+nvm install 20
+
+# Claude Code
+npm install -g @anthropic-ai/claude-code
+
+# GitHub CLI
+sudo apt install gh   # or: brew install gh
+gh auth login
+
+# Buildkite CLI (optional)
+# macOS:
+brew install buildkite/buildkite/buildkite-cli
+# Linux: download the latest binary from
+# https://github.com/buildkite/cli/releases and put it on $PATH
+
+# jq
+sudo apt install jq   # or: brew install jq
+```
 
 ## Scope
 
