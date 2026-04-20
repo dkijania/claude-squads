@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "_comment": "Installed into each squad's .claude/settings.json by run-squad.sh / run-nightly-watch.sh. Squad CWD is the Mina worktree, so ./** patterns scope file ops to the worktree only. Deny rules always win over allow. Patterns that try to constrain Bash argument positions (e.g. curl URL) are fragile — see claude.com/docs/en/permissions — so we layer deny rules as belt-and-suspenders.",
+  "permissions": {
+    "allow": [
+      "Read(./**)",
+      "Edit(./**)",
+      "Write(./**)",
+      "Glob",
+      "Grep",
+
+      "Bash(git *)",
+      "Bash(gh *)",
+
+      "Bash(make *)",
+      "Bash(dune *)",
+      "Bash(opam *)",
+      "Bash(ocamlformat *)",
+
+      "Bash(npm *)",
+      "Bash(node *)",
+      "Bash(npx *)",
+      "Bash(python3 *)",
+      "Bash(bash *)",
+      "Bash(sh *)",
+
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(find *)",
+      "Bash(rg *)",
+      "Bash(grep *)",
+      "Bash(wc *)",
+      "Bash(sort *)",
+      "Bash(uniq *)",
+      "Bash(diff *)",
+      "Bash(sed *)",
+      "Bash(awk *)",
+      "Bash(tr *)",
+      "Bash(cut *)",
+      "Bash(xargs *)",
+      "Bash(echo *)",
+      "Bash(printf *)",
+      "Bash(pwd)",
+      "Bash(which *)",
+      "Bash(test *)",
+      "Bash(true)",
+      "Bash(false)",
+      "Bash(date *)",
+      "Bash(env)",
+
+      "Bash(mkdir *)",
+      "Bash(cp *)",
+      "Bash(mv *)",
+      "Bash(touch *)",
+      "Bash(chmod *)",
+
+      "Bash(curl *api.buildkite.com*)",
+      "Bash(curl *api.github.com*)",
+
+      "WebFetch(domain:api.buildkite.com)",
+      "WebFetch(domain:api.github.com)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:buildkite.com)"
+    ],
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.kube/**)",
+      "Read(~/.docker/config.json)",
+      "Read(~/.netrc)",
+      "Read(~/.git-credentials)",
+      "Read(~/work/secrets/**)",
+      "Read(//etc/shadow)",
+      "Read(//etc/sudoers)",
+      "Read(//etc/sudoers.d/**)",
+
+      "Edit(~/**)",
+      "Write(~/**)",
+      "Edit(//etc/**)",
+      "Write(//etc/**)",
+
+      "Bash(sudo *)",
+      "Bash(su *)",
+      "Bash(rm -rf /*)",
+      "Bash(rm -rf ~*)",
+      "Bash(rm -rf $HOME*)",
+
+      "Bash(curl *file://*)",
+      "Bash(curl *@*)",
+      "Bash(wget *)",
+      "Bash(scp *)",
+      "Bash(rsync *)",
+      "Bash(nc *)",
+      "Bash(netcat *)",
+      "Bash(ssh *)",
+      "Bash(ftp *)",
+      "Bash(sftp *)"
+    ]
+  }
+}
