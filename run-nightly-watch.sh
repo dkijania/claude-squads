@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Nightly CI watcher — run via cron daily after 7:00 UTC
+#
+# Crontab entry (run at 7:15 UTC daily):
+#   15 7 * * * /home/darek/work/claude/run-nightly-watch.sh >> /home/darek/work/claude/nightly-reports/cron.log 2>&1
+#
+# Manual run:
+#   ./run-nightly-watch.sh [--dry-run]
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+MAIN_DIR="$HOME/work/claude/mina-main"
+SQUAD_DIR="$HOME/work/claude/squads"
+AGENTS_DIR="$HOME/work/claude/claude-agents"
+SKILLS_DIR="$HOME/work/claude/claude-skills"
+REPORTS_DIR="$HOME/work/claude/nightly-reports"
+MODEL="opus"
+DRY_RUN=0
+
+if [[ -z "${BK_TOKEN:-}" ]]; then
+  echo "ERROR: BK_TOKEN env var not set. Export it before running this script."
+  exit 2
+fi
+export BK_TOKEN
+
+DATE="$(date -u +%Y-%m-%d)"
+TEAM="nightly-$DATE"
+WORK_DIR="$SQUAD_DIR/$TEAM"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1; shift ;;
+    --model) MODEL="$2"; shift 2 ;;
+    -h|--help)
+      echo "Usage: run-nightly-watch.sh [--dry-run] [--model MODEL]"
+      echo ""
+      echo "Checks today's Buildkite nightly CI results and fixes failures."
+      echo "Designed to run via cron at 7:15 UTC daily."
+      exit 0
+      ;;
+    *) echo "Unknown arg: $1"; exit 2 ;;
+  esac
+done
+
+echo "============================================"
+echo "Nightly CI Watcher — $DATE"
+echo "============================================"
+echo ""
+
+# ---- Quick pre-check: are there any failures worth investigating? ----
+API_BASE="https://api.buildkite.com/v2/organizations/o-1-labs-2"
+PIPELINES=("mina-mainline-branches-nightlies" "mina-end-to-end-nightlies")
+
+HAS_FAILURES=0
+for pipeline in "${PIPELINES[@]}"; do
+  FAILED_COUNT=$(curl -s -H "Authorization: Bearer $BK_TOKEN" \
+    "$API_BASE/pipelines/$pipeline/builds?per_page=1" | \
+    python3 -c "
+import sys, json
+builds = json.load(sys.stdin)
+if not builds:
+    print(0)
+    sys.exit()
+b = builds[0]
+created = b.get('created_at','')[:10]
+today = '$DATE'
+if created != today:
+    print(0)
+    sys.exit()
+failed = [j for j in b.get('jobs',[]) if j.get('state') == 'failed' and 'changelog' not in j.get('name','').lower()]
+print(len(failed))
+" 2>/dev/null || echo "0")
+
+  echo "$pipeline: $FAILED_COUNT failures today"
+  if [[ "$FAILED_COUNT" -gt 0 ]]; then
+    HAS_FAILURES=1
+  fi
+done
+
+echo ""
+
+if [[ "$HAS_FAILURES" -eq 0 ]]; then
+  echo "All nightlies green (or no builds today). Nothing to do."
+  mkdir -p "$REPORTS_DIR"
+  echo "# Nightly Report — $DATE" > "$REPORTS_DIR/$DATE.md"
+  echo "" >> "$REPORTS_DIR/$DATE.md"
+  echo "Status: ALL_GREEN" >> "$REPORTS_DIR/$DATE.md"
+  echo "No failures found in today's nightly builds." >> "$REPORTS_DIR/$DATE.md"
+  exit 0
+fi
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  echo "[dry-run] Would launch squad '$TEAM' to investigate failures."
+  exit 0
+fi
+
+# ---- Ensure canonical repo is up to date ----
+if [[ ! -d "$MAIN_DIR/.git" ]]; then
+  echo "ERROR: Canonical repo missing at $MAIN_DIR"
+  exit 2
+fi
+
+git -C "$MAIN_DIR" fetch origin --prune
+for b in develop compatible master main; do
+  git -C "$MAIN_DIR" fetch origin "$b:refs/remotes/origin/$b" 2>/dev/null || true
+done
+
+# ---- Clean up previous nightly worktree ----
+if [[ -d "$WORK_DIR" ]]; then
+  git -C "$MAIN_DIR" worktree remove --force "$WORK_DIR" 2>/dev/null || true
+fi
+
+BRANCH="ai/$TEAM"
+if git -C "$MAIN_DIR" show-ref --verify --quiet "refs/heads/$BRANCH" 2>/dev/null; then
+  git -C "$MAIN_DIR" branch -D "$BRANCH"
+fi
+
+# ---- Create worktree ----
+mkdir -p "$SQUAD_DIR"
+git -C "$MAIN_DIR" worktree add "$WORK_DIR" -b "$BRANCH" "origin/develop"
+
+# ---- Link agents and skills ----
+mkdir -p "$WORK_DIR/.claude/agents"
+for f in "$AGENTS_DIR"/*.md; do
+  cp "$f" "$WORK_DIR/.claude/agents/"
+done
+if [[ -d "$SKILLS_DIR" ]]; then
+  ln -sfn "$SKILLS_DIR" "$WORK_DIR/.claude/skills"
+fi
+
+# ---- Write task ----
+mkdir -p "$REPORTS_DIR"
+
+cat > "$WORK_DIR/TASK.md" <<EOF
+# Nightly CI Triage — $DATE
+
+Check today's Buildkite nightly CI results and fix any failures.
+
+## Pipelines to check
+- mina-mainline-branches-nightlies
+- mina-end-to-end-nightlies
+
+## Buildkite API
+- Token: available as \$BK_TOKEN env var
+- Org: o-1-labs-2
+- API base: https://api.buildkite.com/v2/organizations/o-1-labs-2
+
+## Instructions
+1. Fetch today's builds from each pipeline
+2. Identify failed jobs (ignore changelog)
+3. Analyze failure logs
+4. Fix actionable failures (create branches from the failing branch, not develop)
+5. Create PRs for fixes
+6. Write report to $REPORTS_DIR/$DATE.md
+EOF
+
+echo "Task written to: $WORK_DIR/TASK.md"
+echo ""
+echo "Squad ready: $WORK_DIR"
+echo "Branch: $BRANCH"
+echo ""
+
+# ---- Launch ----
+echo "Launching nightly coordinator..."
+echo ""
+
+cd "$WORK_DIR"
+
+if [[ ! -f "$HOME/.nvm/nvm.sh" ]]; then
+  echo "ERROR: nvm not found at $HOME/.nvm/nvm.sh"
+  exit 2
+fi
+source "$HOME/.nvm/nvm.sh"
+nvm use 20
+
+exec claude \
+  --agent "coordinator-nightly" \
+  --model "$MODEL" \
+  --allowedTools "Read,Edit,Write,Glob,Grep,Bash" \
+  "Read TASK.md and execute the task described in it."
