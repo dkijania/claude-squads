@@ -1,0 +1,208 @@
+# shellcheck shell=bash
+# squads setup — bootstrap a claude-squads workstation.
+#
+# Idempotent: re-running is safe. Installs anything missing from:
+#   claude, gh, nvm + node 20, python3, buildkite CLI (bk), jq
+#
+# Then:
+#   - copies .env.example -> .env (if absent)
+#   - clones MinaProtocol/mina into MAIN_DIR (if --clone-mina)
+
+cmd_setup_usage() {
+cat <<'EOF'
+Usage: squads setup [options]
+
+Options:
+  --clone-mina   Pre-clone Mina into MAIN_DIR (default: ../mina).
+  --skip-bk      Don't install the Buildkite CLI.
+  --yes, -y      Don't prompt; assume yes to optional steps.
+  -h, --help     Show this help.
+EOF
+}
+
+cmd_setup() {
+  local CLONE_MINA=0
+  local SKIP_BK=0
+  local ASSUME_YES=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --clone-mina) CLONE_MINA=1; shift ;;
+      --skip-bk)    SKIP_BK=1; shift ;;
+      --yes|-y)     ASSUME_YES=1; shift ;;
+      -h|--help)    cmd_setup_usage; return 0 ;;
+      *) echo "Unknown arg: $1"; cmd_setup_usage; return 2 ;;
+    esac
+  done
+
+  is_mac(){ [[ "$(uname -s)" == "Darwin" ]]; }
+
+  confirm() {
+    [[ "$ASSUME_YES" -eq 1 ]] && return 0
+    local prompt="$1"
+    read -r -p "$prompt [y/N] " reply
+    [[ "$reply" =~ ^[Yy] ]]
+  }
+
+  # ---- Detect sudo availability (Linux only) ----
+  local SUDO=""
+  if ! is_mac; then
+    if have sudo; then SUDO="sudo"; fi
+  fi
+
+  apt_install() {
+    if ! is_mac && have apt-get; then
+      $SUDO apt-get update -qq
+      $SUDO apt-get install -y "$@"
+    else
+      err "Don't know how to install $* on this system. Install manually."
+      return 1
+    fi
+  }
+
+  # ---- 1. git, curl, python3, jq ----
+  log "Checking base tools (git, curl, python3, jq)"
+  for tool in git curl python3 jq; do
+    if have "$tool"; then
+      ok "$tool: $(command -v "$tool")"
+    else
+      warn "$tool missing — installing"
+      if is_mac; then
+        have brew || { err "Homebrew required on macOS. See https://brew.sh"; return 1; }
+        brew install "$tool"
+      else
+        apt_install "$tool"
+      fi
+    fi
+  done
+
+  # ---- 2. nvm + node 20 ----
+  log "Checking nvm + node 20"
+  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  if [[ ! -s "$NVM_DIR/nvm.sh" ]]; then
+    warn "nvm missing — installing to $NVM_DIR"
+    curl -sSfL -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash
+  else
+    ok "nvm: $NVM_DIR"
+  fi
+  # shellcheck disable=SC1091
+  source "$NVM_DIR/nvm.sh"
+  if ! nvm ls 20 >/dev/null 2>&1; then
+    warn "node 20 missing — installing"
+    nvm install 20
+  fi
+  nvm use 20 >/dev/null
+  ok "node: $(node --version)"
+
+  # ---- 3. claude CLI ----
+  log "Checking claude"
+  if have claude; then
+    ok "claude: $(command -v claude)"
+  else
+    warn "claude missing — installing @anthropic-ai/claude-code globally via npm"
+    npm install -g @anthropic-ai/claude-code
+  fi
+
+  # ---- 4. gh CLI ----
+  log "Checking gh"
+  if have gh; then
+    ok "gh: $(command -v gh)"
+  else
+    warn "gh missing — installing"
+    if is_mac; then
+      have brew && brew install gh || { err "Install gh manually: https://cli.github.com"; return 1; }
+    else
+      apt_install gh || {
+        warn "gh not in default apt — adding GitHub's repo"
+        curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+          | $SUDO dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
+        $SUDO chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+          | $SUDO tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+        $SUDO apt-get update -qq
+        $SUDO apt-get install -y gh
+      }
+    fi
+  fi
+
+  if ! gh auth status >/dev/null 2>&1; then
+    warn "gh is not authenticated. Run: gh auth login"
+  else
+    ok "gh authenticated as: $(gh api user --jq .login 2>/dev/null || echo '?')"
+  fi
+
+  # ---- 5. Buildkite CLI (bk) ----
+  if [[ "$SKIP_BK" -eq 0 ]]; then
+    log "Checking Buildkite CLI (bk)"
+    if have bk; then
+      ok "bk: $(command -v bk)"
+    else
+      warn "bk missing — installing"
+      if is_mac; then
+        have brew && brew install buildkite/buildkite/buildkite-cli \
+          || { err "Install manually: https://github.com/buildkite/cli"; return 1; }
+      else
+        local BK_VER BK_VER_NUM ARCH ARCH_TAG TMPDIR URL
+        BK_VER="$(curl -sSfL https://api.github.com/repos/buildkite/cli/releases/latest | jq -r .tag_name)"
+        BK_VER_NUM="${BK_VER#v}"
+        ARCH="$(uname -m)"
+        case "$ARCH" in
+          x86_64|amd64) ARCH_TAG="amd64" ;;
+          aarch64|arm64) ARCH_TAG="arm64" ;;
+          *) err "Unsupported arch for bk: $ARCH"; return 1 ;;
+        esac
+        TMPDIR="$(mktemp -d)"
+        trap 'rm -rf "$TMPDIR"' EXIT
+        URL="https://github.com/buildkite/cli/releases/download/${BK_VER}/cli_${BK_VER_NUM}_linux_${ARCH_TAG}.tar.gz"
+        curl -sSfL -o "$TMPDIR/bk.tgz" "$URL"
+        tar -xzf "$TMPDIR/bk.tgz" -C "$TMPDIR" bk
+        $SUDO install -m 0755 "$TMPDIR/bk" /usr/local/bin/bk
+      fi
+      ok "bk: $(command -v bk)"
+    fi
+
+    if bk api /user >/dev/null 2>&1; then
+      ok "bk authenticated"
+    else
+      warn "bk not configured. Run interactively: bk configure && bk use o-1-labs-2"
+    fi
+  else
+    log "Skipping Buildkite CLI (--skip-bk)"
+  fi
+
+  # ---- 6. .env ----
+  log "Checking .env"
+  if [[ -f "$REPO_ROOT/.env" ]]; then
+    ok ".env already exists — not overwriting"
+  else
+    cp "$REPO_ROOT/.env.example" "$REPO_ROOT/.env"
+    ok "Created .env from .env.example. Edit to set paths / pipelines."
+  fi
+
+  # ---- 7. Canonical Mina checkout ----
+  log "Canonical Mina checkout"
+  local MAIN_DIR_ABS="$MAIN_DIR"
+  if [[ -d "$MAIN_DIR_ABS/.git" ]]; then
+    ok "Mina already cloned at $MAIN_DIR_ABS"
+  else
+    if [[ "$CLONE_MINA" -eq 1 ]] || confirm "Clone Mina into $MAIN_DIR_ABS now?"; then
+      git clone "$REPO_URL" "$MAIN_DIR_ABS"
+      ok "Cloned to $MAIN_DIR_ABS"
+    else
+      warn "Skipped. 'squads run' will auto-clone on first use."
+    fi
+  fi
+
+  log "Setup complete"
+  cat <<EOF
+
+Next steps:
+  1. Ensure gh is logged in:  gh auth login
+  2. Configure bk (once):     bk configure && bk use o-1-labs-2
+  3. (optional) edit $REPO_ROOT/.env to customize paths / pipelines.
+  4. Smoke test:
+       squads --help
+       squads run --list-kinds
+       squads run demo --kind feature --task "hello" --dry-run
+
+EOF
+}

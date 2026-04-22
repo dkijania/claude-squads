@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
-  "_comment": "Installed into each squad's .claude/settings.json by run-squad.sh / run-nightly-watch.sh. Squad CWD is the Mina worktree, so ./** patterns scope file ops to the worktree only. Deny rules always win over allow. Patterns that try to constrain Bash argument positions (e.g. curl URL) are fragile — see claude.com/docs/en/permissions — so we layer deny rules as belt-and-suspenders.",
+  "_comment": "Installed into each squad's .claude/settings.json by `squads run` and run-nightly-watch.sh. Squad CWD is the Mina worktree, so ./** patterns scope file ops to the worktree only. Deny rules always win over allow. Patterns that try to constrain Bash argument positions (e.g. curl URL) are fragile — see claude.com/docs/en/permissions — so we layer deny rules as belt-and-suspenders.",
   "permissions": {
     "allow": [
       "Read(./**)",

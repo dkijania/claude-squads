@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# squads — unified CLI for the claude-squads workflow.
+#
+# Subcommands:
+#   run      Launch a coordinator squad (was: run-squad.sh)
+#   setup    Bootstrap workstation dependencies (was: setup.sh)
+#   list     Show all squads with branch / kind / status
+#   prune    Remove stale worktrees
+#   remove   Tear down a specific squad
+#   resume   cd into a worktree and `claude --continue` the last session
+#   path     Print a squad's worktree path (useful for shell aliases)
+#
+# Run `squads <cmd> --help` for per-subcommand usage.
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB_DIR="$REPO_ROOT/lib"
+export REPO_ROOT
+
+# shellcheck disable=SC1091
+source "$LIB_DIR/common.sh"
+
+usage() {
+cat <<'EOF'
+Usage: squads <command> [options]
+
+Commands:
+  run        Launch a coordinator squad against a worktree
+  setup      Install dependencies and initialise .env
+  list       List all squads with branch / kind / status
+  prune      Remove stale worktrees (supports --dry-run, --older-than, --merged)
+  remove     Remove a specific squad and its ai/* branch
+  resume     Resume a squad's last Claude session (claude --continue)
+  path       Print the absolute path of a squad's worktree
+
+Run `squads <command> --help` for per-command options.
+
+Global environment (also loaded from .env at repo root):
+  MAIN_DIR, SQUAD_DIR, REPO_URL, SYNC_BRANCHES, DEFAULT_BASE, DEFAULT_MODEL
+EOF
+}
+
+CMD="${1:-}"
+[[ $# -gt 0 ]] && shift || true
+
+case "$CMD" in
+  run|setup|list|ls|prune|remove|rm|resume|path)
+    # Normalise aliases
+    case "$CMD" in
+      ls) CMD=list ;;
+      rm) CMD=remove ;;
+    esac
+    # shellcheck disable=SC1090
+    source "$LIB_DIR/cmd-$CMD.sh"
+    "cmd_$CMD" "$@"
+    ;;
+  ""|help|-h|--help)
+    usage
+    ;;
+  *)
+    echo "Unknown subcommand: $CMD" >&2
+    echo >&2
+    usage >&2
+    exit 2
+    ;;
+esac

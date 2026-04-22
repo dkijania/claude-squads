@@ -38,7 +38,7 @@ DEFAULT_BASE="${DEFAULT_BASE:-origin/develop}"
 DRY_RUN=0
 
 if ! command -v bk >/dev/null 2>&1; then
-  echo "ERROR: bk CLI not found. Install with ./setup.sh or see https://github.com/buildkite/cli"
+  echo "ERROR: bk CLI not found. Install with ./squads setup or see https://github.com/buildkite/cli"
   exit 2
 fi
 
