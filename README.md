@@ -7,9 +7,17 @@ Built around four workflow kinds: **feature**, **port**, **ci-fix**, **merge-fix
 ## Layout
 
 ```
-run-squad.sh              # main entry point — spawns a coordinator in a worktree
-run-nightly-watch.sh      # cron-driven nightly CI triage (Buildkite)
-setup.sh                  # bootstrap: install claude, gh, node 20, bk, jq, ...
+squads                    # unified CLI — dispatches to lib/cmd-*.sh
+lib/                      # subcommand implementations + shared helpers
+  common.sh               #   env loading, logging, squad-meta helpers
+  cmd-run.sh              #   squads run    — launch a coordinator squad
+  cmd-setup.sh            #   squads setup  — bootstrap workstation deps
+  cmd-list.sh             #   squads list   — table of all squads
+  cmd-prune.sh            #   squads prune  — remove stale worktrees
+  cmd-remove.sh           #   squads remove — tear down one squad
+  cmd-resume.sh           #   squads resume — claude --continue in the worktree
+  cmd-path.sh             #   squads path   — print a worktree's absolute path
+run-nightly-watch.sh      # cron-driven nightly CI triage (kept separate)
 .env.example              # all configuration keys, with safe defaults
 claude-settings.json      # default Claude Code permissions installed into each squad
 claude-agents/            # coordinator-*.md and subagent definitions
@@ -57,46 +65,83 @@ squads keep the settings snapshot taken when they were created; `--continue`
 preserves whatever is already in `.claude/settings.json` so you can hand-edit
 per-squad exceptions.
 
-## run-squad.sh (primary tool)
+## The `squads` CLI
+
+`./squads` is the single entry point; all operations are subcommands. Run
+`./squads --help` for the top-level list and `./squads <cmd> --help` for
+per-command options.
+
+### squads run
 
 Creates a git worktree under `$SQUAD_DIR/<team>/`, copies the agent
-definitions and skills into `.claude/`, writes a `TASK.md`, and launches
-`claude` with the matching coordinator agent.
+definitions and skills into `.claude/`, stamps `.claude/squad-meta.json`,
+writes `TASK.md`, and launches `claude` with the matching coordinator.
 
-### Kinds
+Kinds:
 
 - `feature` — implement a feature from a task description
 - `port` — port a PR onto a different base branch
 - `ci-fix` — diagnose and fix failing Buildkite CI jobs on a PR (or nightly branch)
-- `merge-fix` — resolve merge conflicts on a PR by creating port PRs against conflicting branches
+- `merge-fix` — resolve merge conflicts by creating port PRs against conflicting branches
 - `review-fix` — address PR review comments
-
-### Examples
+- `docs` — write / fix documentation
 
 ```bash
 # Port a PR (everything auto-detected from GitHub)
-./run-squad.sh --pr 17466 --kind port
+./squads run --pr 17466 --kind port
 
 # Fix CI failures on a PR
-./run-squad.sh --pr 18540 --kind ci-fix
+./squads run --pr 18540 --kind ci-fix
 
 # Fix nightly CI failures (no PR)
-./run-squad.sh --kind ci-fix --branch develop
+./squads run --kind ci-fix --branch develop
 
 # Address PR review comments
-./run-squad.sh --pr 18540 --kind review-fix
+./squads run --pr 18540 --kind review-fix
 
 # Fix merge conflicts
-./run-squad.sh --pr 17466 --kind merge-fix
+./squads run --pr 17466 --kind merge-fix
 
 # Feature with custom task
-./run-squad.sh my-feature --kind feature --task "Add retry logic to the RPC client"
+./squads run my-feature --kind feature --task "Add retry logic to the RPC client"
 
-# Continue working on an existing squad
-./run-squad.sh --pr 18540 --kind ci-fix --continue
+# Continue an existing squad (kind auto-detected from squad-meta.json)
+./squads run ci-fix-18540 --continue
 ```
 
-Run `./run-squad.sh --help` for the full flag list and `./run-squad.sh --list-kinds` to see all registered coordinators.
+### squads list / path / resume
+
+```bash
+# Table of all squads (team, branch, kind, PR, age, status, session count)
+./squads list
+./squads list --json         # machine-readable
+
+# Print one squad's worktree path — handy in aliases
+cd "$(./squads path team-18771)"
+
+# Resume the most recent Claude session for a squad (after a restart, etc.)
+./squads resume team-18771
+./squads resume team-18771 --pick              # interactive session picker
+./squads resume team-18771 --session <ID>      # specific session by ID
+```
+
+Session files live at `~/.claude/projects/<encoded-worktree-path>/*.jsonl`; the
+session count in `squads list` reflects how many are on disk.
+
+### squads prune / remove
+
+```bash
+./squads prune --dry-run                      # see what would be removed
+./squads prune --older-than 14                # only squads idle ≥14 days
+./squads prune --merged --yes                 # prune any whose branch is merged
+
+./squads remove ci-fix-18540                  # tear down one squad explicitly
+./squads remove ci-fix-18540 --yes            # no confirmation
+```
+
+`prune`/`remove` only delete branches that match `ai/*` — existing feature
+branches (e.g. a `dkijania/…` that was checked out via `--start-branch`) are
+left alone.
 
 ## run-nightly-watch.sh
 
@@ -133,13 +178,13 @@ git clone https://github.com/dkijania/claude-squads.git
 cd claude-squads
 ```
 
-### 2. Run `setup.sh`
+### 2. Run `squads setup`
 
 ```bash
-./setup.sh               # interactive
-./setup.sh --yes         # accept all optional prompts
-./setup.sh --clone-mina  # also pre-clone Mina into ../mina
-./setup.sh --skip-bk     # skip Buildkite CLI install
+./squads setup               # interactive
+./squads setup --yes         # accept all optional prompts
+./squads setup --clone-mina  # also pre-clone Mina into ../mina
+./squads setup --skip-bk     # skip Buildkite CLI install
 ```
 
 The script is idempotent. It checks for and installs anything missing from:
@@ -157,7 +202,7 @@ this section.
 ### 3. Finish configuration
 
 ```bash
-gh auth login              # if setup.sh flagged gh as not authenticated
+gh auth login              # if squads setup flagged gh as not authenticated
 bk configure               # stores your Buildkite token in ~/.config/bk
 bk use o-1-labs-2          # select the Mina org as default
 $EDITOR .env               # only needed if you're customizing paths / pipelines
@@ -171,9 +216,9 @@ The launchers use a single "canonical" Mina clone as the source for git
 worktrees — each squad is a worktree off it, not a fresh clone. The default
 `MAIN_DIR` is `../mina` (a sibling directory next to this repo).
 
-If you ran `setup.sh --clone-mina`, this is already done. Otherwise:
+If you ran `squads setup --clone-mina`, this is already done. Otherwise:
 
-- **Auto-clone (easiest):** skip this step. First invocation of `run-squad.sh`
+- **Auto-clone (easiest):** skip this step. First invocation of `squads run`
   will `git clone` Mina into `MAIN_DIR` for you.
 - **Pre-clone manually:** `git clone https://github.com/MinaProtocol/mina.git ../mina`
 
@@ -183,14 +228,14 @@ Want it somewhere else? Set `MAIN_DIR=/abs/path` in `.env` (or pass
 ### 5. Smoke test
 
 ```bash
-./run-squad.sh --help
-./run-squad.sh --list-kinds
-./run-squad.sh my-feature --kind feature --task "hello world" --dry-run
+./squads --help
+./squads run --list-kinds
+./squads run my-feature --kind feature --task "hello world" --dry-run
 ```
 
 If the dry-run prints a plan without errors, you're set.
 
-### Manual install (alternative to `setup.sh`)
+### Manual install (alternative to `squads setup`)
 
 ```bash
 # nvm + node 20

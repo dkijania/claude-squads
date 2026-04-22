@@ -9,8 +9,20 @@ orchestrates subagents in one context.
 
 ## Entry points
 
-- `run-squad.sh` — main launcher (single context, coordinator + subagents)
-- `run-nightly-watch.sh` — cron-driven nightly CI triage
+- `squads` — unified CLI. Subcommands:
+  - `squads run` — launch a coordinator squad in a worktree
+  - `squads setup` — bootstrap workstation deps
+  - `squads list` — table of squads (team / branch / kind / PR / age / status / session count)
+  - `squads prune [--dry-run] [--older-than N] [--merged]` — remove stale worktrees
+  - `squads remove <team>` — tear down one squad
+  - `squads resume <team> [--pick|--session ID]` — `claude --continue` in the worktree
+  - `squads path <team>` — print worktree path (for shell aliases)
+- `run-nightly-watch.sh` — cron-driven nightly CI triage (kept as a top-level
+  script so existing crontabs don't break; still sources `.env` directly).
+
+Dispatcher is `./squads`; subcommand bodies live in `lib/cmd-<name>.sh` and
+share `lib/common.sh` (env loading, `_resolve_repo_path`, logging, squad-meta
+helpers).
 
 ## Directories
 
@@ -44,10 +56,15 @@ Buildkite auth is **not** in `.env` — it's stored in `~/.config/bk/` by
 `bk configure`. Scripts and agents call `bk api <endpoint>` instead of raw
 curl.
 
-`AGENTS_DIR` and `SKILLS_DIR` are always resolved to `$SCRIPT_DIR/claude-agents`
-and `$SCRIPT_DIR/claude-skills` — these travel with the repo and aren't
-user-configurable via `.env` (but `run-squad.sh` still honors `--agents-dir` /
+`AGENTS_DIR` and `SKILLS_DIR` are always resolved to `$REPO_ROOT/claude-agents`
+and `$REPO_ROOT/claude-skills` — these travel with the repo and aren't
+user-configurable via `.env` (but `squads run` still honors `--agents-dir` /
 `--skills-dir` flags for unusual cases).
+
+Each squad worktree gets a `.claude/squad-meta.json` stamp at creation time
+recording team / kind / base / start_branch / pr_number / pr_url / model /
+created_at. `squads list` reads it for display, and `squads run --continue`
+uses it to recover the kind when the team name is the only arg.
 
 ## Permissions
 
@@ -102,15 +119,22 @@ editing `.env` **and** rewriting the skill prompts:
 ## When editing
 
 - Adding a new coordinator kind: drop `coordinator-<kind>.md` into
-  `claude-agents/` — `run-squad.sh --list-kinds` auto-discovers it.
+  `claude-agents/` — `squads run --list-kinds` auto-discovers it.
 - Adding a new skill: create `claude-skills/<name>/SKILL.md` with frontmatter.
   It becomes `/<name>` inside any squad.
+- Adding a new `squads` subcommand: create `lib/cmd-<name>.sh` defining
+  `cmd_<name>()`, then add `<name>` to the dispatch case in `squads`. Use
+  `lib/common.sh` helpers (`log/ok/warn/err`, `read_squad_meta`, `list_squads`).
 - Don't rename existing coordinator/skill files without updating the scripts
   that reference them by name (`coordinator-nightly`, `/port-old-pr`,
   `/ci-monitor`, `/pr-self-review`, `/ci-fix`, `/merge-conflict-fix`,
   `/run-project-checks`, `/ocaml-test-enforcer`, `/tester-handoff`,
   `/review-fix`).
 - The scripts are bash with `set -euo pipefail` — preserve that.
+- `run-nightly-watch.sh` is intentionally NOT wired into `squads` — it has its
+  own `.env` loader and resolves paths independently so cron users don't need
+  to update their crontab. If you refactor common logic, make sure both code
+  paths stay in sync.
 
 ## Reusing for a non-Mina project
 
